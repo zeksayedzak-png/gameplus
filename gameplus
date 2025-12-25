@@ -1,0 +1,559 @@
+-- 🔥 REAL GAMEPASS DETECTOR & EXPLOIT
+local Players = game:GetService("Players")
+local MarketplaceService = game:GetService("MarketplaceService")
+local HttpService = game:GetService("HttpService")
+local plr = Players.LocalPlayer
+
+print("🎮 جاري البحث عن GamePasses حقيقية...")
+
+-- 🔍 البحث العميق عن GamePass IDs
+local REAL_GAMEPASSES = {}
+
+-- 1. البحث في المنتجات المعروضة للبيع
+local function SCAN_FOR_SALE_ITEMS()
+    print("🔍 البحث عن عناصر للبيع...")
+    
+    local foundItems = {}
+    
+    -- البحث في Workspace
+    for _, obj in pairs(workspace:GetDescendants()) do
+        if obj:IsA("Model") then
+            -- البحث عن أدوات أو عناصر للبيع
+            if obj:FindFirstChildWhichIsA("Tool") then
+                table.insert(foundItems, {
+                    Name = obj.Name,
+                    Type = "Tool",
+                    Model = obj
+                })
+            end
+            
+            -- البحث عن أجهزة أو ماكينات
+            if obj.Name:lower():find("machine") or 
+               obj.Name:lower():find("vendor") or
+               obj.Name:lower():find("shop") then
+                table.insert(foundItems, {
+                    Name = obj.Name,
+                    Type = "Vendor",
+                    Model = obj
+                })
+            end
+        end
+    end
+    
+    return foundItems
+end
+
+-- 2. البحث عن GamePass IDs في Scripts
+local function DEEP_SCRIPT_SCAN()
+    print("📜 فحص Scripts بحثاً عن GamePass IDs...")
+    
+    local passes = {}
+    
+    -- مسح كل Scripts
+    for _, script in pairs(game:GetDescendants()) do
+        if script:IsA("Script") or script:IsA("ModuleScript") or script:IsA("LocalScript") then
+            pcall(function()
+                local source = script.Source
+                if source then
+                    -- البحث عن أرقام GamePass (عادة 6-10 أرقام)
+                    local patterns = {
+                        "(%d%d%d%d%d%d+)",  -- 6+ أرقام
+                        "gamepassid%s-=%s-(%d+)",
+                        "GamePassId%s-=%s-(%d+)",
+                        'gamePassId%s-=%s-"(%d+)"',
+                        "passId%s-=%s-(%d+)",
+                        "productId%s-=%s-(%d+)",
+                        "assetId%s-=%s-(%d+)"
+                    }
+                    
+                    for _, pattern in pairs(patterns) do
+                        for id in source:gmatch(pattern) do
+                            if #id >= 6 then  -- GamePass IDs عادة طويلة
+                                local numId = tonumber(id)
+                                if numId and numId > 100000 then  -- GamePass IDs كبيرة
+                                    table.insert(passes, {
+                                        Id = numId,
+                                        Source = script:GetFullName(),
+                                        Name = "GamePass_" .. id,
+                                        FoundBy = pattern
+                                    })
+                                end
+                            end
+                        end
+                    end
+                end
+            end)
+        end
+    end
+    
+    return passes
+end
+
+-- 3. البحث في RemoteEvents الخاصة بالشراء
+local function SCAN_PURCHASE_REMOTES()
+    print("📡 البحث عن RemoteEvents للشراء...")
+    
+    local purchaseRemotes = {}
+    
+    for _, remote in pairs(game:GetDescendants()) do
+        if remote:IsA("RemoteEvent") or remote:IsA("RemoteFunction") then
+            local lowerName = remote.Name:lower()
+            
+            -- الكلمات الدالة على الشراء
+            local keywords = {
+                "purchase", "buy", "shop", "store", 
+                "market", "vendor", "product", "item",
+                "gamepass", "pass", "unlock", "premium"
+            }
+            
+            for _, keyword in pairs(keywords) do
+                if lowerName:find(keyword) then
+                    table.insert(purchaseRemotes, {
+                        Name = remote.Name,
+                        Type = remote.ClassName,
+                        Path = remote:GetFullName(),
+                        Keyword = keyword
+                    })
+                    break
+                end
+            end
+        end
+    end
+    
+    return purchaseRemotes
+end
+
+-- 4. محاولة الاتصال بـ Roblox API لاكتشاف GamePasses
+local function CHECK_ROBLOX_API()
+    print("🌐 الاتصال بـ Roblox API...")
+    
+    local apiPasses = {}
+    
+    pcall(function()
+        -- محاولة جلب معلومات اللعبة
+        local gameInfoUrl = "https://games.roblox.com/v1/games/" .. game.PlaceId .. "/game-passes?limit=50"
+        
+        local success, response = pcall(function()
+            return HttpService:GetAsync(gameInfoUrl)
+        end)
+        
+        if success and response then
+            local data = HttpService:JSONDecode(response)
+            if data and data.data then
+                for _, pass in pairs(data.data) do
+                    table.insert(apiPasses, {
+                        Id = pass.id,
+                        Name = pass.name,
+                        Price = pass.price or 0,
+                        Description = pass.description or "",
+                        Source = "Roblox API"
+                    })
+                end
+            end
+        end
+    end)
+    
+    return apiPasses
+end
+
+-- 5. البحث في واجهات المتاجر
+local function SCAN_SHOP_GUIS()
+    print("🛍️ فحص واجهات المتاجر...")
+    
+    local shopItems = {}
+    
+    -- البحث في PlayerGui
+    for _, gui in pairs(plr.PlayerGui:GetDescendants()) do
+        if gui:IsA("TextButton") then
+            local text = gui.Text:lower()
+            if text:find("buy") or text:find("purchase") or text:find("unlock") then
+                -- البحث عن سعر قريب
+                local price = nil
+                for _, sibling in pairs(gui.Parent:GetChildren()) do
+                    if sibling:IsA("TextLabel") and sibling.Text:match("%d+") then
+                        price = sibling.Text
+                        break
+                    end
+                end
+                
+                table.insert(shopItems, {
+                    Button = gui.Name,
+                    Text = gui.Text,
+                    Price = price,
+                    Path = gui:GetFullName()
+                })
+            end
+        end
+    end
+    
+    return shopItems
+end
+
+-- 🎯 جمع كل المعلومات
+local function COLLECT_ALL_INFO()
+    print("\n" .. string.rep("=", 60))
+    print("🎮 بدء المسح الشامل...")
+    print(string.rep("=", 60))
+    
+    local allData = {
+        SaleItems = SCAN_FOR_SALE_ITEMS(),
+        ScriptPasses = DEEP_SCRIPT_SCAN(),
+        PurchaseRemotes = SCAN_PURCHASE_REMOTES(),
+        APIPasses = CHECK_ROBLOX_API(),
+        ShopGUIs = SCAN_SHOP_GUIS()
+    }
+    
+    -- عرض النتائج
+    print("\n📊 نتائج المسح:")
+    print("🛒 عناصر للبيع: " .. #allData.SaleItems)
+    print("📜 GamePass IDs في Scripts: " .. #allData.ScriptPasses)
+    print("📡 RemoteEvents للشراء: " .. #allData.PurchaseRemotes)
+    print("🌐 GamePasses من API: " .. #allData.APIPasses)
+    print("🛍️ أزرار شراء في الواجهات: " .. #allData.ShopGUIs)
+    
+    return allData
+end
+
+-- 💰 محاولة شراء عنصر (حتى لو مش GamePass)
+local function TRY_PURCHASE_ITEM(itemName, price)
+    print("🛒 محاولة شراء: " .. itemName)
+    
+    -- البحث عن RemoteEvents للشراء
+    local purchaseRemotes = SCAN_PURCHASE_REMOTES()
+    
+    for _, remoteInfo in pairs(purchaseRemotes) do
+        local remote = game:GetService("ReplicatedStorage"):FindFirstChild(remoteInfo.Name, true)
+        if remote then
+            pcall(function()
+                if remote:IsA("RemoteFunction") then
+                    -- محاولة استدعاء
+                    local result = remote:InvokeServer(plr, itemName, price or 0)
+                    print("✅ " .. remoteInfo.Name .. ": " .. tostring(result))
+                    return true
+                elseif remote:IsA("RemoteEvent") then
+                    -- محاولة إرسال
+                    remote:FireServer(plr, itemName, price or 0)
+                    print("✅ أرسلت إلى: " .. remoteInfo.Name)
+                    return true
+                end
+            end)
+        end
+    end
+    
+    -- إذا لم تنجح، حاول تغيير القيم مباشرة
+    pcall(function()
+        -- البحث عن عنصر في Workspace
+        for _, obj in pairs(workspace:GetDescendants()) do
+            if obj.Name == itemName and obj:IsA("Model") then
+                -- نقله للاعب
+                obj:PivotTo(plr.Character.HumanoidRootPart.CFrame)
+                print("✅ نقلت العنصر: " .. itemName)
+                return true
+            end
+        end
+    end)
+    
+    return false
+end
+
+-- 🎨 واجهة الاكتشاف والاختراق
+local function CREATE_DETECTOR_GUI()
+    local scannedData = COLLECT_ALL_INFO()
+    
+    -- إنشاء GUI
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "GamePassDetector"
+    gui.ResetOnSpawn = false
+    gui.Parent = plr.PlayerGui
+    
+    local main = Instance.new("Frame")
+    main.Size = UDim2.new(0.9, 0, 0.8, 0)
+    main.Position = UDim2.new(0.05, 0, 0.1, 0)
+    main.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
+    main.BorderSizePixel = 3
+    main.BorderColor3 = Color3.fromRGB(0, 150, 255)
+    main.Active = true
+    main.Draggable = true
+    main.Parent = gui
+    
+    -- العنوان
+    local title = Instance.new("TextLabel")
+    title.Text = "🔍 GAMEPASS & SHOP DETECTOR"
+    title.Size = UDim2.new(1, 0, 0.07, 0)
+    title.BackgroundColor3 = Color3.fromRGB(0, 100, 255)
+    title.TextColor3 = Color3.new(1,1,1)
+    title.Font = Enum.Font.GothamBlack
+    title.Parent = main
+    
+    -- علامات التبويب
+    local tabs = {"🛒 للبيع", "📜 Scripts", "📡 Remotes", "🛍️ واجهات"}
+    
+    local tabButtons = {}
+    local tabFrames = {}
+    
+    for i, tabName in pairs(tabs) do
+        -- زر التبويب
+        local tabBtn = Instance.new("TextButton")
+        tabBtn.Text = tabName
+        tabBtn.Size = UDim2.new(0.24, 0, 0.05, 0)
+        tabBtn.Position = UDim2.new(0.01 + (i-1) * 0.25, 0, 0.08, 0)
+        tabBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 70)
+        tabBtn.TextColor3 = Color3.new(1,1,1)
+        tabBtn.Font = Enum.Font.GothamBold
+        tabBtn.Parent = main
+        table.insert(tabButtons, tabBtn)
+        
+        -- إطار التبويب
+        local tabFrame = Instance.new("ScrollingFrame")
+        tabFrame.Size = UDim2.new(0.98, 0, 0.75, 0)
+        tabFrame.Position = UDim2.new(0.01, 0, 0.14, 0)
+        tabFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
+        tabFrame.Visible = (i == 1)
+        tabFrame.Parent = main
+        table.insert(tabFrames, tabFrame)
+        
+        -- حدث التبويب
+        tabBtn.MouseButton1Click:Connect(function()
+            for _, frame in pairs(tabFrames) do
+                frame.Visible = false
+            end
+            tabFrame.Visible = true
+            
+            for _, btn in pairs(tabButtons) do
+                btn.BackgroundColor3 = Color3.fromRGB(50, 50, 70)
+            end
+            tabBtn.BackgroundColor3 = Color3.fromRGB(0, 150, 255)
+        end)
+    end
+    
+    -- تبويب 1: العناصر للبيع
+    local saleFrame = tabFrames[1]
+    saleFrame.CanvasSize = UDim2.new(0, 0, 0, #scannedData.SaleItems * 50)
+    
+    for i, item in pairs(scannedData.SaleItems) do
+        local itemFrame = Instance.new("Frame")
+        itemFrame.Size = UDim2.new(0.98, 0, 0, 45)
+        itemFrame.Position = UDim2.new(0.01, 0, 0, (i-1) * 50)
+        itemFrame.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+        itemFrame.Parent = saleFrame
+        
+        local nameLabel = Instance.new("TextLabel")
+        nameLabel.Text = "🛒 " .. item.Name
+        nameLabel.Size = UDim2.new(0.6, 0, 1, 0)
+        nameLabel.TextColor3 = Color3.new(1,1,1)
+        nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+        nameLabel.PaddingLeft = UDim.new(0, 10)
+        nameLabel.Parent = itemFrame
+        
+        local typeLabel = Instance.new("TextLabel")
+        typeLabel.Text = "النوع: " .. item.Type
+        typeLabel.Size = UDim2.new(0.3, 0, 0.5, 0)
+        typeLabel.Position = UDim2.new(0.6, 0, 0, 0)
+        typeLabel.TextColor3 = Color3.fromRGB(150, 150, 255)
+        typeLabel.Parent = itemFrame
+        
+        local buyBtn = Instance.new("TextButton")
+        buyBtn.Text = "💰 اشترِ"
+        buyBtn.Size = UDim2.new(0.3, 0, 0.5, 0)
+        buyBtn.Position = UDim2.new(0.6, 0, 0.5, 0)
+        buyBtn.BackgroundColor3 = Color3.fromRGB(0, 200, 0)
+        buyBtn.Font = Enum.Font.GothamBold
+        buyBtn.Parent = itemFrame
+        
+        buyBtn.MouseButton1Click:Connect(function()
+            buyBtn.Text = "⚡..."
+            TRY_PURCHASE_ITEM(item.Name, 0)
+            
+            wait(1)
+            buyBtn.Text = "✅ حاول!"
+        end)
+    end
+    
+    -- تبويب 2: GamePass IDs من Scripts
+    local scriptsFrame = tabFrames[2]
+    scriptsFrame.CanvasSize = UDim2.new(0, 0, 0, #scannedData.ScriptPasses * 60)
+    
+    for i, pass in pairs(scannedData.ScriptPasses) do
+        local passFrame = Instance.new("Frame")
+        passFrame.Size = UDim2.new(0.98, 0, 0, 55)
+        passFrame.Position = UDim2.new(0.01, 0, 0, (i-1) * 60)
+        passFrame.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+        passFrame.Parent = scriptsFrame
+        
+        local idLabel = Instance.new("TextLabel")
+        idLabel.Text = "🎮 ID: " .. pass.Id
+        idLabel.Size = UDim2.new(0.6, 0, 0.4, 0)
+        idLabel.TextColor3 = Color3.fromRGB(255, 255, 0)
+        idLabel.TextXAlignment = Enum.TextXAlignment.Left
+        idLabel.PaddingLeft = UDim.new(0, 10)
+        idLabel.Font = Enum.Font.GothamBold
+        idLabel.Parent = passFrame
+        
+        local sourceLabel = Instance.new("TextLabel")
+        sourceLabel.Text = "📍 " .. pass.Source
+        sourceLabel.Size = UDim2.new(0.9, 0, 0.3, 0)
+        sourceLabel.Position = UDim2.new(0.05, 0, 0.4, 0)
+        sourceLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+        sourceLabel.TextXAlignment = Enum.TextXAlignment.Left
+        sourceLabel.FontSize = Enum.FontSize.Size14
+        sourceLabel.Parent = passFrame
+        
+        local unlockBtn = Instance.new("TextButton")
+        unlockBtn.Text = "🔓 حاول فتح"
+        unlockBtn.Size = UDim2.new(0.3, 0, 0.4, 0)
+        unlockBtn.Position = UDim2.new(0.65, 0, 0.05, 0)
+        unlockBtn.BackgroundColor3 = Color3.fromRGB(0, 150, 255)
+        unlockBtn.Font = Enum.Font.GothamBold
+        unlockBtn.Parent = passFrame
+        
+        unlockBtn.MouseButton1Click:Connect(function()
+            unlockBtn.Text = "💀..."
+            
+            -- محاولة استخدام GamePass ID
+            pcall(function()
+                MarketplaceService:PromptProductPurchase(plr, pass.Id)
+            end)
+            
+            wait(1)
+            unlockBtn.Text = "✅ حاول!"
+        end)
+    end
+    
+    -- تبويب 3: RemoteEvents
+    local remotesFrame = tabFrames[3]
+    remotesFrame.CanvasSize = UDim2.new(0, 0, 0, #scannedData.PurchaseRemotes * 40)
+    
+    for i, remote in pairs(scannedData.PurchaseRemotes) do
+        local remoteFrame = Instance.new("Frame")
+        remoteFrame.Size = UDim2.new(0.98, 0, 0, 35)
+        remoteFrame.Position = UDim2.new(0.01, 0, 0, (i-1) * 40)
+        remoteFrame.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+        remoteFrame.Parent = remotesFrame
+        
+        local nameLabel = Instance.new("TextLabel")
+        nameLabel.Text = "📡 " .. remote.Name .. " (" .. remote.Type .. ")"
+        nameLabel.Size = UDim2.new(0.7, 0, 1, 0)
+        nameLabel.TextColor3 = Color3.new(1,1,1)
+        nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+        nameLabel.PaddingLeft = UDim.new(0, 10)
+        nameLabel.Parent = remoteFrame
+        
+        local testBtn = Instance.new("TextButton")
+        testBtn.Text = "⚡ اختبر"
+        testBtn.Size = UDim2.new(0.25, 0, 0.7, 0)
+        testBtn.Position = UDim2.new(0.72, 0, 0.15, 0)
+        testBtn.BackgroundColor3 = Color3.fromRGB(255, 150, 0)
+        testBtn.Font = Enum.Font.GothamBold
+        testBtn.Parent = remoteFrame
+        
+        testBtn.MouseButton1Click:Connect(function()
+            testBtn.Text = "🔥..."
+            
+            -- البحث عن الـ Remote وتجربته
+            local remoteObj = game:GetService("ReplicatedStorage"):FindFirstChild(remote.Name, true)
+            if remoteObj then
+                pcall(function()
+                    if remoteObj:IsA("RemoteFunction") then
+                        remoteObj:InvokeServer(plr, "TEST_ITEM", 0)
+                    elseif remoteObj:IsA("RemoteEvent") then
+                        remoteObj:FireServer(plr, "TEST_PURCHASE", 0)
+                    end
+                end)
+            end
+            
+            wait(1)
+            testBtn.Text = "⚡ اختبر"
+        end)
+    end
+    
+    -- تبويب 4: واجهات المتاجر
+    local shopFrame = tabFrames[4]
+    shopFrame.CanvasSize = UDim2.new(0, 0, 0, #scannedData.ShopGUIs * 50)
+    
+    for i, shopItem in pairs(scannedData.ShopGUIs) do
+        local shopFrameItem = Instance.new("Frame")
+        shopFrameItem.Size = UDim2.new(0.98, 0, 0, 45)
+        shopFrameItem.Position = UDim2.new(0.01, 0, 0, (i-1) * 50)
+        shopFrameItem.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+        shopFrameItem.Parent = shopFrame
+        
+        local buttonLabel = Instance.new("TextLabel")
+        buttonLabel.Text = "🛍️ " .. shopItem.Button
+        buttonLabel.Size = UDim2.new(0.6, 0, 0.5, 0)
+        buttonLabel.TextColor3 = Color3.new(1,1,1)
+        buttonLabel.TextXAlignment = Enum.TextXAlignment.Left
+        buttonLabel.PaddingLeft = UDim.new(0, 10)
+        buttonLabel.Parent = shopFrameItem
+        
+        local textLabel = Instance.new("TextLabel")
+        textLabel.Text = "النص: " .. shopItem.Text
+        textLabel.Size = UDim2.new(0.9, 0, 0.3, 0)
+        textLabel.Position = UDim2.new(0.05, 0, 0.5, 0)
+        textLabel.TextColor3 = Color3.fromRGB(200, 200, 255)
+        textLabel.FontSize = Enum.FontSize.Size14
+        textLabel.Parent = shopFrameItem
+        
+        local clickBtn = Instance.new("TextButton")
+        clickBtn.Text = "👆 اضغط"
+        clickBtn.Size = UDim2.new(0.25, 0, 0.6, 0)
+        clickBtn.Position = UDim2.new(0.7, 0, 0.2, 0)
+        clickBtn.BackgroundColor3 = Color3.fromRGB(0, 200, 100)
+        clickBtn.Font = Enum.Font.GothamBold
+        clickBtn.Parent = shopFrameItem
+        
+        clickBtn.MouseButton1Click:Connect(function()
+            clickBtn.Text = "⚡..."
+            
+            -- البحث عن الزر الأصلي والنقر عليه
+            local originalButton = plr.PlayerGui:FindFirstChild(shopItem.Button, true)
+            if originalButton and originalButton:IsA("TextButton") then
+                originalButton.MouseButton1Click:Fire()
+            end
+            
+            wait(1)
+            clickBtn.Text = "👆 اضغط"
+        end)
+    end
+    
+    -- زر الإغلاق
+    local closeBtn = Instance.new("TextButton")
+    closeBtn.Text = "❌ إغلاق"
+    closeBtn.Size = UDim2.new(0.3, 0, 0.05, 0)
+    closeBtn.Position = UDim2.new(0.35, 0, 0.92, 0)
+    closeBtn.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
+    closeBtn.Font = Enum.Font.GothamBold
+    closeBtn.Parent = main
+    
+    closeBtn.MouseButton1Click:Connect(function()
+        gui:Destroy()
+    end)
+    
+    return gui
+end
+
+-- 🚀 التشغيل التلقائي
+spawn(function()
+    wait(1)
+    CREATE_DETECTOR_GUI()
+    
+    -- إشعار
+    local notice = Instance.new("TextLabel")
+    notice.Text = "🔍 GamePass Detector Loaded!"
+    notice.Size = UDim2.new(0.5, 0, 0.05, 0)
+    notice.Position = UDim2.new(0.25, 0, 0.02, 0)
+    notice.BackgroundTransparency = 1
+    notice.TextColor3 = Color3.fromRGB(0, 255, 255)
+    notice.Font = Enum.Font.GothamBlack
+    notice.Parent = plr.PlayerGui
+    
+    wait(5)
+    notice:Destroy()
+end)
+
+print("\n" .. string.rep("=", 60))
+print("🎮 GAMEPASS & SHOP DETECTOR ACTIVATED")
+print("🔍 الكود هيبحث عن أي شيء يمكن شراؤه في الماب")
+print("🛒 حتى لو ما فيه GamePasses، حايحاول يشتري أي شيء")
+print(string.rep("=", 60) .. "\n")
+
+return "🎯 REAL ITEM DETECTOR READY"
